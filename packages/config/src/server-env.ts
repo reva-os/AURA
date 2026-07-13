@@ -1,7 +1,10 @@
+import { fileURLToPath } from 'node:url';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
-loadDotenv({ quiet: true });
+const workspaceEnvPath = fileURLToPath(new URL('../../../.env', import.meta.url));
+
+loadDotenv({ path: workspaceEnvPath, quiet: true });
 
 const booleanFromString = z
   .enum(['true', 'false'])
