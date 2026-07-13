@@ -1,0 +1,1 @@
+CREATE DATABASE aura_test;

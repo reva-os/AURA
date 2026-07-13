@@ -1,0 +1,74 @@
+@import 'tailwindcss';
+
+:root {
+  --ink: #172036;
+  --indigo: #39437a;
+  --indigo-deep: #29315e;
+  --teal: #167c78;
+  --saffron: #d89b35;
+  --cloud: #eef2f0;
+  --paper: #fbfcf8;
+  --white: #ffffff;
+  --muted: #657081;
+  --line: #d9dfdc;
+  --danger: #a43d46;
+  --radius-sm: 0.55rem;
+  --radius-md: 0.9rem;
+  --shadow-soft: 0 20px 55px rgb(23 32 54 / 8%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    linear-gradient(90deg, transparent 0 31px, rgb(57 67 122 / 7%) 32px, transparent 33px),
+    var(--paper);
+  background-size: 100% 100%;
+}
+
+h1,
+h2,
+h3,
+button,
+input {
+  font-family: 'Manrope Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+button,
+a,
+input {
+  outline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--teal) 70%, white);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--saffron) 35%, white);
+}
+
+.utility-type {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,488 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum UserRole {
+  LEARNER
+  ADMIN
+  OPERATOR
+}
+
+enum CourseStatus {
+  GENERATING
+  ACTIVE
+  FAILED
+  ARCHIVED
+}
+
+enum VersionStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum LessonStatus {
+  SHELL
+  GENERATING
+  READY
+  FAILED
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum GenerationJobType {
+  COURSE_GENERATE
+  LESSON_GENERATE
+  QUIZ_GENERATE
+  EMBEDDING_CREATE
+  AI_VALIDATION_REPAIR
+  ANALYTICS_ROLLUP
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum ValidationStatus {
+  PENDING
+  VALID
+  INVALID
+  REPAIRED
+  REJECTED
+}
+
+enum SafetyStatus {
+  PENDING
+  SAFE
+  FLAGGED
+  BLOCKED
+}
+
+enum TutorMessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+model User {
+  id                   String                @id @default(uuid()) @db.Uuid
+  email                String                @unique @db.VarChar(320)
+  passwordHash         String
+  name                 String                @db.VarChar(120)
+  role                 UserRole              @default(LEARNER)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  refreshTokens        SessionRefreshToken[]
+  learnerProfile       LearnerProfile?
+  courses              Course[]
+  lessonProgress       LessonProgress[]
+  masteryScores        MasteryScore[]
+  quizAttempts         QuizAttempt[]
+  tutorSessions        TutorSession[]
+  generationJobs       AIGenerationJob[]
+  learningEvents       LearningEvent[]
+
+  @@index([role])
+}
+
+model SessionRefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model LearnerProfile {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @db.Uuid
+  level              String   @db.VarChar(40)
+  goals              Json
+  pace               String   @db.VarChar(40)
+  interests          Json
+  baselineNotes      String?
+  onboardingComplete Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Course {
+  id            String       @id @default(uuid()) @db.Uuid
+  ownerUserId   String       @db.Uuid
+  activeVersionId String?     @unique @db.Uuid
+  title         String       @db.VarChar(200)
+  description   String
+  subject       String       @db.VarChar(120)
+  level         String       @db.VarChar(40)
+  status        CourseStatus @default(GENERATING)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  deletedAt     DateTime?
+  owner         User         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  activeVersion CourseVersion? @relation("ActiveCourseVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  versions      CourseVersion[] @relation("CourseVersions")
+  tutorSessions TutorSession[]
+  generationJobs AIGenerationJob[]
+
+  @@index([ownerUserId, status])
+  @@index([deletedAt])
+}
+
+model CourseVersion {
+  id                  String        @id @default(uuid()) @db.Uuid
+  courseId            String        @db.Uuid
+  version             Int
+  sourcePromptVersion String?
+  status              VersionStatus @default(DRAFT)
+  outlineJson         Json
+  createdAt           DateTime      @default(now())
+  course              Course        @relation("CourseVersions", fields: [courseId], references: [id], onDelete: Cascade)
+  activeForCourse     Course?       @relation("ActiveCourseVersion")
+  modules             Module[]
+  topics              Topic[]
+
+  @@unique([courseId, version])
+  @@index([courseId, status])
+}
+
+model Module {
+  id              String        @id @default(uuid()) @db.Uuid
+  courseVersionId String        @db.Uuid
+  title           String        @db.VarChar(200)
+  summary         String
+  orderIndex      Int
+  courseVersion   CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Cascade)
+  lessons         Lesson[]
+
+  @@unique([courseVersionId, orderIndex])
+}
+
+model Lesson {
+  id               String       @id @default(uuid()) @db.Uuid
+  moduleId         String       @db.Uuid
+  title            String       @db.VarChar(200)
+  summary          String
+  difficulty       Int
+  estimatedMinutes Int
+  status           LessonStatus @default(SHELL)
+  orderIndex       Int
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  module           Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  contents         LessonContent[]
+  progress         LessonProgress[]
+  topics           LessonTopic[]
+  quizzes          Quiz[]
+  tutorSessions    TutorSession[]
+  generationJobs   AIGenerationJob[]
+
+  @@unique([moduleId, orderIndex])
+  @@index([moduleId, status])
+}
+
+model LessonContent {
+  id               String           @id @default(uuid()) @db.Uuid
+  lessonId         String           @db.Uuid
+  version          Int
+  contentJson      Json
+  plainText        String
+  validationStatus ValidationStatus @default(PENDING)
+  createdAt        DateTime         @default(now())
+  lesson           Lesson           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, version])
+}
+
+model LessonProgress {
+  id               String         @id @default(uuid()) @db.Uuid
+  learnerId        String         @db.Uuid
+  lessonId         String         @db.Uuid
+  status           ProgressStatus @default(NOT_STARTED)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  timeSpentSeconds Int            @default(0)
+  updatedAt        DateTime       @updatedAt
+  learner          User           @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  lesson           Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, lessonId])
+  @@index([learnerId, status])
+}
+
+model Topic {
+  id              String        @id @default(uuid()) @db.Uuid
+  courseVersionId String        @db.Uuid
+  name            String        @db.VarChar(160)
+  description     String
+  difficulty      Int
+  tags            Json
+  courseVersion   CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Cascade)
+  outgoingEdges   TopicEdge[]   @relation("TopicEdgeFrom")
+  incomingEdges   TopicEdge[]   @relation("TopicEdgeTo")
+  lessons         LessonTopic[]
+  masteryScores   MasteryScore[]
+  quizzes         Quiz[]
+
+  @@unique([courseVersionId, name])
+}
+
+model TopicEdge {
+  id           String @id @default(uuid()) @db.Uuid
+  fromTopicId  String @db.Uuid
+  toTopicId    String @db.Uuid
+  relationType String @db.VarChar(32)
+  weight       Float  @default(1)
+  fromTopic    Topic  @relation("TopicEdgeFrom", fields: [fromTopicId], references: [id], onDelete: Cascade)
+  toTopic      Topic  @relation("TopicEdgeTo", fields: [toTopicId], references: [id], onDelete: Cascade)
+
+  @@unique([fromTopicId, toTopicId, relationType])
+}
+
+model LessonTopic {
+  lessonId      String @db.Uuid
+  topicId       String @db.Uuid
+  coverageWeight Float @default(1)
+  lesson        Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  topic         Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([lessonId, topicId])
+}
+
+model MasteryScore {
+  id            String   @id @default(uuid()) @db.Uuid
+  learnerId     String   @db.Uuid
+  topicId       String   @db.Uuid
+  score         Float?
+  confidence    Float    @default(0)
+  evidenceCount Int      @default(0)
+  updatedAt     DateTime @updatedAt
+  learner       User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  topic         Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, topicId])
+  @@index([learnerId, score])
+}
+
+model Quiz {
+  id               String    @id @default(uuid()) @db.Uuid
+  lessonId         String?   @db.Uuid
+  topicId          String?   @db.Uuid
+  difficulty       Int
+  title            String    @db.VarChar(200)
+  status           String    @default("READY") @db.VarChar(32)
+  generatedByJobId String?   @unique @db.Uuid
+  createdAt        DateTime  @default(now())
+  lesson           Lesson?   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  topic            Topic?    @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  generatedByJob   AIGenerationJob? @relation("GeneratedQuiz", fields: [generatedByJobId], references: [id], onDelete: SetNull)
+  questions        QuizQuestion[]
+  attempts         QuizAttempt[]
+
+  @@index([lessonId])
+  @@index([topicId])
+}
+
+model QuizQuestion {
+  id            String   @id @default(uuid()) @db.Uuid
+  quizId        String   @db.Uuid
+  type          String   @default("mcq") @db.VarChar(24)
+  prompt        String
+  choicesJson   Json
+  answerKeyJson Json
+  explanation   String
+  topicTags     Json
+  difficulty    Int
+  orderIndex    Int
+  quiz          Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers       QuizAnswer[]
+
+  @@unique([quizId, orderIndex])
+}
+
+model QuizAttempt {
+  id              String    @id @default(uuid()) @db.Uuid
+  quizId          String    @db.Uuid
+  learnerId       String    @db.Uuid
+  startedAt       DateTime  @default(now())
+  submittedAt     DateTime?
+  score           Float?
+  maxScore        Float?
+  durationSeconds Int?
+  quiz            Quiz      @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  learner         User      @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  answers         QuizAnswer[]
+
+  @@index([learnerId, submittedAt])
+}
+
+model QuizAnswer {
+  id            String       @id @default(uuid()) @db.Uuid
+  attemptId     String       @db.Uuid
+  questionId    String       @db.Uuid
+  answerJson    Json
+  isCorrect     Boolean
+  pointsAwarded Float
+  feedback      String
+  attempt       QuizAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question      QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+}
+
+model TutorSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  learnerId String    @db.Uuid
+  courseId  String    @db.Uuid
+  lessonId  String?   @db.Uuid
+  title     String    @db.VarChar(200)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+  learner   User      @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson    Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  messages  TutorMessage[]
+
+  @@index([learnerId, deletedAt])
+}
+
+model TutorMessage {
+  id           String           @id @default(uuid()) @db.Uuid
+  sessionId    String           @db.Uuid
+  role         TutorMessageRole
+  content      String
+  citationsJson Json
+  safetyStatus SafetyStatus     @default(PENDING)
+  createdAt    DateTime         @default(now())
+  session      TutorSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model PromptTemplate {
+  id              String    @id @default(uuid()) @db.Uuid
+  key             String    @db.VarChar(120)
+  version         Int
+  template        String
+  outputSchemaKey String    @db.VarChar(120)
+  isActive        Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  calls           LLMCall[]
+
+  @@unique([key, version])
+  @@index([key, isActive])
+}
+
+model AIGenerationJob {
+  id          String            @id @default(uuid()) @db.Uuid
+  type        GenerationJobType
+  status      JobStatus         @default(QUEUED)
+  userId      String            @db.Uuid
+  courseId    String?           @db.Uuid
+  lessonId    String?           @db.Uuid
+  inputJson   Json
+  outputRefId String?
+  error       String?
+  attempts    Int               @default(0)
+  idempotencyKey String          @unique
+  createdAt   DateTime          @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course      Course?           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson      Lesson?           @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  validationEvents AIValidationEvent[]
+  llmCalls    LLMCall[]
+  generatedQuiz Quiz?           @relation("GeneratedQuiz")
+
+  @@index([status, createdAt])
+  @@index([userId, type, createdAt])
+}
+
+model LLMCall {
+  id               String    @id @default(uuid()) @db.Uuid
+  jobId            String?   @db.Uuid
+  promptTemplateId String?   @db.Uuid
+  provider         String    @db.VarChar(80)
+  model            String    @db.VarChar(160)
+  feature          String    @db.VarChar(80)
+  inputSummary     Json
+  responseRefId    String?
+  inputTokens      Int?
+  outputTokens     Int?
+  latencyMs        Int
+  costEstimate     Decimal?  @db.Decimal(12, 6)
+  retryCount       Int       @default(0)
+  status           String    @db.VarChar(40)
+  createdAt        DateTime  @default(now())
+  job              AIGenerationJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  promptTemplate   PromptTemplate? @relation(fields: [promptTemplateId], references: [id], onDelete: SetNull)
+
+  @@index([feature, createdAt])
+  @@index([provider, model])
+}
+
+model AIValidationEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  jobId           String   @db.Uuid
+  schemaValid     Boolean
+  safetyValid     Boolean
+  repairAttempted Boolean  @default(false)
+  errorJson       Json
+  createdAt       DateTime @default(now())
+  job             AIGenerationJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+}
+
+model Embedding {
+  id           String   @id @default(uuid()) @db.Uuid
+  ownerType    String   @db.VarChar(40)
+  ownerId      String   @db.Uuid
+  lessonId     String?  @db.Uuid
+  courseId     String?  @db.Uuid
+  chunkText    String
+  sectionTitle String?  @db.VarChar(240)
+  vector       Unsupported("vector(1536)")?
+  searchVector Unsupported("tsvector")?
+  metadataJson Json
+  createdAt    DateTime @default(now())
+
+  @@index([ownerType, ownerId])
+  @@index([lessonId])
+  @@index([courseId])
+}
+
+model LearningEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  learnerId  String   @db.Uuid
+  eventType  String   @db.VarChar(80)
+  entityType String   @db.VarChar(80)
+  entityId   String   @db.Uuid
+  metadataJson Json
+  createdAt  DateTime @default(now())
+  learner    User     @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+
+  @@index([learnerId, createdAt])
+  @@index([eventType, createdAt])
+}

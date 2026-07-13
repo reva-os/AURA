@@ -1,0 +1,6 @@
+node_modules
+.next
+dist
+coverage
+pnpm-lock.yaml
+docs/AURA_AI_AGENT_DEVELOPMENT_PLAN.md
