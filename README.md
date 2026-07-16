@@ -4,15 +4,18 @@ AURA is a local-first adaptive-learning MVP for learners aged 16 and above. It g
 
 ## Local demo
 
-Requirements: Node.js 22+, pnpm 11, and Docker Desktop.
+Requirements: Node.js 22+, pnpm 11.12.0, and Docker with Docker Compose v2.
+
+For complete, beginner-friendly prerequisite and installation instructions for Windows and Linux, read [AURA local installation prerequisites](PREREQUISITES.md).
 
 1. Copy `.env.example` to `.env` and configure `AI_BASE_URL`, `AI_API_KEY`, all five chat model names, and `EMBEDDING_MODEL`. The provider must expose OpenAI-compatible `/v1/chat/completions` and `/v1/embeddings` endpoints.
 2. Start PostgreSQL/pgvector and Redis: `docker compose up -d`.
 3. Install and prepare data:
 
    ```bash
-   pnpm install
+   pnpm install --frozen-lockfile
    pnpm db:generate
+   pnpm build
    pnpm --filter @aura/db migrate:deploy
    pnpm db:seed
    ```
