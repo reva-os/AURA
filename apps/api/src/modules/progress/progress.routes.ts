@@ -43,7 +43,12 @@ export async function registerProgressRoutes(
               },
             },
           },
-          where: { deletedAt: null, ownerUserId: auth.sub },
+          where: {
+            activeVersionId: { not: null },
+            deletedAt: null,
+            ownerUserId: auth.sub,
+            status: 'ACTIVE',
+          },
         }),
         database.masteryScore.findMany({
           include: { topic: true },

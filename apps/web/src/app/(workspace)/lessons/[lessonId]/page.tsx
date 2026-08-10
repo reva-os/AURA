@@ -30,48 +30,75 @@ export default function LessonPage() {
   const queryClient = useQueryClient();
   const { request } = useAuth();
   const [action, setAction] = useState('');
+  const [actionError, setActionError] = useState('');
   const lesson = useQuery({
     queryKey: ['lesson', lessonId],
     queryFn: async () => lessonResponseSchema.parse(await request(`/lessons/${lessonId}`)),
     refetchInterval: (query) => (query.state.data?.lesson.status === 'GENERATING' ? 1_500 : false),
   });
   const generateLesson = async () => {
-    setAction('lesson');
-    await request(`/lessons/${lessonId}/generate`, { method: 'POST' });
-    await queryClient.invalidateQueries({ queryKey: ['lesson', lessonId] });
-    setAction('');
+    try {
+      setActionError('');
+      setAction('lesson');
+      await request(`/lessons/${lessonId}/generate`, { method: 'POST' });
+      await queryClient.invalidateQueries({ queryKey: ['lesson', lessonId] });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'The lesson could not be generated.');
+    } finally {
+      setAction('');
+    }
   };
   const completeLesson = async () => {
-    setAction('complete');
-    await request(`/lessons/${lessonId}/progress`, {
-      body: JSON.stringify({ status: 'COMPLETED' }),
-      method: 'PATCH',
-    });
-    await queryClient.invalidateQueries({ queryKey: ['lesson', lessonId] });
-    setAction('');
+    try {
+      setActionError('');
+      setAction('complete');
+      await request(`/lessons/${lessonId}/progress`, {
+        body: JSON.stringify({ status: 'COMPLETED' }),
+        method: 'PATCH',
+      });
+      await queryClient.invalidateQueries({ queryKey: ['lesson', lessonId] });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'The lesson could not be updated.');
+    } finally {
+      setAction('');
+    }
   };
   const startQuiz = async (difficulty: number) => {
-    setAction('quiz');
-    const created = generationStatusResponseSchema.parse(
-      await request(`/lessons/${lessonId}/quizzes/generate`, {
-        body: JSON.stringify({ difficulty }),
-        method: 'POST',
-      }),
-    );
-    const timer = window.setInterval(() => {
-      void request(`/jobs/${created.job.id}`)
-        .then((payload) => generationStatusResponseSchema.parse(payload))
-        .then(({ job }) => {
-          if (job.status === 'SUCCEEDED' && job.outputRefId) {
-            window.clearInterval(timer);
-            router.push(`/quizzes/${job.outputRefId}`);
-          }
-          if (job.status === 'FAILED') {
+    try {
+      setActionError('');
+      setAction('quiz');
+      const created = generationStatusResponseSchema.parse(
+        await request(`/lessons/${lessonId}/quizzes/generate`, {
+          body: JSON.stringify({ difficulty }),
+          method: 'POST',
+        }),
+      );
+      const timer = window.setInterval(() => {
+        void request(`/jobs/${created.job.id}`)
+          .then((payload) => generationStatusResponseSchema.parse(payload))
+          .then(({ job }) => {
+            if (job.status === 'SUCCEEDED' && job.outputRefId) {
+              window.clearInterval(timer);
+              router.push(`/quizzes/${job.outputRefId}`);
+            }
+            if (job.status === 'FAILED') {
+              window.clearInterval(timer);
+              setAction('');
+              setActionError(job.error ?? 'The quiz could not be generated.');
+            }
+          })
+          .catch((error: unknown) => {
             window.clearInterval(timer);
             setAction('');
-          }
-        });
-    }, 1_200);
+            setActionError(
+              error instanceof Error ? error.message : 'The quiz status could not be checked.',
+            );
+          });
+      }, 1_200);
+    } catch (error) {
+      setAction('');
+      setActionError(error instanceof Error ? error.message : 'The quiz could not be started.');
+    }
   };
   if (lesson.isLoading)
     return (
@@ -195,6 +222,9 @@ export default function LessonPage() {
                 {action === 'quiz' ? 'Generating quiz…' : 'Take a smart quiz'}
               </button>
             </div>
+            {actionError ? (
+              <p className="mt-4 text-sm font-semibold text-[var(--danger)]">{actionError}</p>
+            ) : null}
           </section>
         </article>
       )}

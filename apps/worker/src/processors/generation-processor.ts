@@ -436,7 +436,12 @@ export class GenerationProcessor {
       });
       await transaction.lesson.update({ data: { status: 'READY' }, where: { id: lesson.id } });
       await transaction.aIGenerationJob.update({
-        data: { completedAt: new Date(), error: null, outputRefId: content.id, status: 'SUCCEEDED' },
+        data: {
+          completedAt: new Date(),
+          error: null,
+          outputRefId: content.id,
+          status: 'SUCCEEDED',
+        },
         where: { id: job.id },
       });
       await transaction.aIValidationEvent.create({

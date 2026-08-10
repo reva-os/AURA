@@ -82,6 +82,7 @@ export function createApp(options: CreateAppOptions = {}) {
   void app.register(helmet);
   void app.register(cors, {
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     origin: options.webOrigin ?? 'http://localhost:3000',
   });
   void app.register(cookie);

@@ -26,7 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--paper)] md:grid md:grid-cols-[15.5rem_1fr]">
-      <aside className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--white)] md:sticky md:top-0 md:flex md:h-screen md:flex-col md:border-r md:border-t-0">
+      <aside className="sticky top-0 hidden h-screen flex-col border-r border-[var(--line)] bg-[var(--white)] md:flex">
         <div className="hidden items-center gap-3 px-7 py-7 md:flex">
           <span className="grid h-9 w-9 place-items-center rounded-[0.65rem] bg-[var(--saffron)] text-[var(--ink)]">
             <Sparkles size={18} aria-hidden="true" />
@@ -34,7 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="font-bold tracking-[0.16em]">AURA</span>
         </div>
         <nav
-          className="relative flex justify-around px-2 py-2 md:flex-1 md:flex-col md:justify-start md:gap-2 md:px-4 md:py-4"
+          className="relative flex-1 px-4 py-4 md:flex md:flex-col md:justify-start md:gap-2"
           aria-label="Primary navigation"
         >
           <span
@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 href={href}
                 key={href}
-                className={`relative flex min-w-16 flex-col items-center gap-1 rounded-[var(--radius-sm)] px-3 py-2 text-xs font-semibold transition-colors md:flex-row md:gap-3 md:px-4 md:py-3 md:text-sm ${
+                className={`relative flex items-center gap-3 rounded-[var(--radius-sm)] px-4 py-3 text-sm font-semibold transition-colors ${
                   active
                     ? 'bg-[var(--cloud)] text-[var(--indigo-deep)]'
                     : 'text-[var(--muted)] hover:bg-[var(--cloud)] hover:text-[var(--ink)]'
@@ -75,7 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 pb-24 md:pb-0">
+      <main className="min-w-0 pb-10 md:pb-0">
         <header className="flex h-16 items-center justify-between border-b border-[var(--line)] bg-white/80 px-5 backdrop-blur md:px-10">
           <Link href="/dashboard" className="flex items-center gap-2 font-bold md:hidden">
             <BookOpen size={19} aria-hidden="true" /> AURA
@@ -87,6 +87,32 @@ export function AppShell({ children }: { children: ReactNode }) {
             {user?.role === 'ADMIN' ? 'Admin workspace' : 'Learning workspace'}
           </span>
         </header>
+        <nav
+          className="sticky top-0 z-30 flex justify-around border-b border-[var(--line)] bg-white px-2 py-2 md:hidden"
+          aria-label="Primary navigation"
+        >
+          {links.map(({ href, icon: Icon, label }) => {
+            const active = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <Link
+                href={href}
+                key={href}
+                className={`relative flex min-w-16 flex-col items-center gap-1 rounded-[var(--radius-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-[var(--cloud)] text-[var(--indigo-deep)]'
+                    : 'text-[var(--muted)] hover:bg-[var(--cloud)] hover:text-[var(--ink)]'
+                }`}
+              >
+                <span
+                  className={`relative z-10 grid h-7 w-7 place-items-center rounded-full ${active ? 'bg-[var(--teal)] text-white' : 'bg-white'}`}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                </span>
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
         {children}
       </main>
     </div>

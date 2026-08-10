@@ -59,6 +59,17 @@ describe('quiz-taking HTTP contract', () => {
     const version = await db.courseVersion.create({
       data: { courseId: course.id, outlineJson: {}, status: 'ACTIVE', version: 1 },
     });
+    await db.course.update({ data: { activeVersionId: version.id }, where: { id: course.id } });
+    await db.course.create({
+      data: {
+        description: 'A failed shell should not count as progress',
+        level: 'beginner',
+        ownerUserId: user.id,
+        status: 'FAILED',
+        subject: 'Failed',
+        title: 'Failed generation',
+      },
+    });
     const topic = await db.topic.create({
       data: {
         courseVersionId: version.id,
@@ -169,7 +180,12 @@ describe('quiz-taking HTTP contract', () => {
       headers,
     });
     expect(dashboard.statusCode).toBe(200);
-    expect(progressDashboardResponseSchema.parse(dashboard.json()).weakTopics).toEqual([
+    const progressDashboard = progressDashboardResponseSchema.parse(dashboard.json());
+    expect(progressDashboard.totals.courses).toBe(1);
+    expect(progressDashboard.courseProgress).toEqual([
+      expect.objectContaining({ completedLessons: 1, courseId: course.id, totalLessons: 1 }),
+    ]);
+    expect(progressDashboard.weakTopics).toEqual([
       expect.objectContaining({ topicId: topic.id, topicName: 'Variables' }),
     ]);
   });
