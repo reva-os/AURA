@@ -43,7 +43,13 @@ export class GenerationProcessor {
 
   async process(name: string, jobId: string) {
     const job = await this.options.database.aIGenerationJob.update({
-      data: { attempts: { increment: 1 }, startedAt: new Date(), status: 'RUNNING' },
+      data: {
+        attempts: { increment: 1 },
+        completedAt: null,
+        error: null,
+        startedAt: new Date(),
+        status: 'RUNNING',
+      },
       where: { id: jobId },
     });
 
@@ -306,6 +312,7 @@ export class GenerationProcessor {
       await transaction.aIGenerationJob.update({
         data: {
           completedAt: new Date(),
+          error: null,
           outputRefId: version.id,
           status: 'SUCCEEDED',
         },
@@ -429,7 +436,7 @@ export class GenerationProcessor {
       });
       await transaction.lesson.update({ data: { status: 'READY' }, where: { id: lesson.id } });
       await transaction.aIGenerationJob.update({
-        data: { completedAt: new Date(), outputRefId: content.id, status: 'SUCCEEDED' },
+        data: { completedAt: new Date(), error: null, outputRefId: content.id, status: 'SUCCEEDED' },
         where: { id: job.id },
       });
       await transaction.aIValidationEvent.create({
@@ -529,6 +536,7 @@ export class GenerationProcessor {
       this.options.database.aIGenerationJob.update({
         data: {
           completedAt: new Date(),
+          error: null,
           outputRefId: storedIds[0],
           status: 'SUCCEEDED',
         },
@@ -624,7 +632,7 @@ export class GenerationProcessor {
         },
       });
       await transaction.aIGenerationJob.update({
-        data: { completedAt: new Date(), outputRefId: quiz.id, status: 'SUCCEEDED' },
+        data: { completedAt: new Date(), error: null, outputRefId: quiz.id, status: 'SUCCEEDED' },
         where: { id: job.id },
       });
       await transaction.aIValidationEvent.create({

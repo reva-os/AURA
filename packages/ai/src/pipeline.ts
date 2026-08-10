@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { AIMessage, AIProvider, GenerationResult } from './provider.js';
 
 export interface StructuredGenerationOptions<T> {
@@ -26,7 +26,15 @@ export async function generateStructured<T>(
   options: StructuredGenerationOptions<T>,
 ): Promise<StructuredGenerationResult<T>> {
   const calls: GenerationResult[] = [];
-  let messages = [...options.messages];
+  const schemaInstruction: AIMessage = {
+    role: 'developer',
+    content: [
+      `Return only a JSON object matching ${options.outputSchemaName}.`,
+      'Do not include Markdown fences or commentary.',
+      `JSON schema: ${JSON.stringify(z.toJSONSchema(options.outputSchema))}`,
+    ].join('\n'),
+  };
+  let messages = [...options.messages, schemaInstruction];
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= options.maxRetries; attempt += 1) {
@@ -44,6 +52,7 @@ export async function generateStructured<T>(
       lastError = error;
       messages = [
         ...options.messages,
+        schemaInstruction,
         {
           role: 'assistant',
           content: result.content,
