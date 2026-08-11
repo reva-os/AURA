@@ -176,7 +176,7 @@ function DetailDialog({ detail, onClose }: { detail: DetailModal; onClose: () =>
         <div className="mt-6">
           {detail.kind === 'adaptive' ? (
             <AdaptiveCurve
-              ariaLabel="3D adaptive learning curve showing quiz attempts on the x axis, score percent on the y axis, and difficulty level 1 through 5 on the z axis"
+              ariaLabel="Adaptive learning chart showing a score percent line and a difficulty level step line across quiz attempts"
               emptyMessage="Take and submit quizzes to build an adaptive learning curve."
               history={detail.history}
             />

@@ -131,7 +131,7 @@ function CourseProgressBody({ course, data }: { course: CourseProgress; data: Pr
         </div>
         <div className="mt-6">
           <AdaptiveCurve
-            ariaLabel="Course-specific 3D adaptive learning curve showing quiz attempts on the x axis, score percent on the y axis, and difficulty level 1 through 5 on the z axis"
+            ariaLabel="Course-specific adaptive learning chart showing a score percent line and a difficulty level step line across quiz attempts"
             emptyMessage="Submit a quiz in this course to build its adaptive difficulty curve."
             history={adaptiveHistory}
           />

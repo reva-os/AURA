@@ -16,7 +16,8 @@ const difficultyMovement = (history: AdaptiveAttempt[], index: number) => {
   return `Difficulty stayed at ${current}/5`;
 };
 
-const difficultyColors = ['#167c78', '#2f8b75', '#769654', '#b7953c', '#d89b35'];
+const difficultyColors = ['#167c78', '#3b8a7b', '#7b9850', '#b7953c', '#d89b35'];
+const scoreLineColor = '#167c78';
 
 interface AdaptiveCurveProps {
   ariaLabel: string;
@@ -25,48 +26,36 @@ interface AdaptiveCurveProps {
 }
 
 export function AdaptiveCurve({ ariaLabel, emptyMessage, history }: AdaptiveCurveProps) {
-  const width = Math.max(840, 250 + history.length * 96);
-  const height = 410;
-  const xStart = 100;
-  const xEnd = width - 240;
-  const yTop = 112;
-  const yBottom = 310;
-  const zStepX = 28;
-  const zStepY = -14;
-  const barWidth = 30;
-  const barDepthX = 18;
-  const barDepthY = -10;
-  const chartHeight = yBottom - yTop;
-  const chartWidth = xEnd - xStart;
-  const pointX = (index: number) =>
-    xStart + (history.length <= 1 ? chartWidth / 2 : (index / (history.length - 1)) * chartWidth);
-  const scoreHeight = (score: number) => (Math.min(100, Math.max(0, score)) / 100) * chartHeight;
-  const zOffset = (difficulty: number) => {
-    const bounded = Math.min(5, Math.max(1, difficulty));
-    return {
-      x: (bounded - 1) * zStepX,
-      y: (bounded - 1) * zStepY,
-    };
-  };
-  const basePoint = (index: number, difficulty: number) => {
-    const depth = zOffset(difficulty);
-    return {
-      x: pointX(index) + depth.x,
-      y: yBottom + depth.y,
-    };
-  };
-  const topPoint = (item: AdaptiveAttempt, index: number) => {
-    const base = basePoint(index, item.difficulty);
-    const topY = base.y - scoreHeight(item.scorePercent);
-    return {
-      x: base.x + barDepthX / 2,
-      y: topY + barDepthY / 2,
-    };
-  };
-  const topPath = history
+  const width = Math.max(780, 180 + history.length * 92);
+  const height = 490;
+  const left = 78;
+  const right = width - 70;
+  const scoreTop = 86;
+  const scoreBottom = 248;
+  const difficultyTop = 358;
+  const difficultyBottom = 430;
+  const plotWidth = right - left;
+  const x = (index: number) =>
+    left + (history.length <= 1 ? plotWidth / 2 : (index / (history.length - 1)) * plotWidth);
+  const scoreY = (score: number) =>
+    scoreBottom - (Math.min(100, Math.max(0, score)) / 100) * (scoreBottom - scoreTop);
+  const difficultyY = (difficulty: number) =>
+    difficultyBottom -
+    ((Math.min(5, Math.max(1, difficulty)) - 1) / 4) * (difficultyBottom - difficultyTop);
+  const difficultyPath = history
     .map((item, index) => {
-      const point = topPoint(item, index);
-      return `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`;
+      const currentX = x(index);
+      const currentY = difficultyY(item.difficulty);
+      if (index === 0) return `M ${currentX} ${currentY}`;
+      const previousY = difficultyY(history[index - 1]?.difficulty ?? item.difficulty);
+      return `L ${currentX} ${previousY} L ${currentX} ${currentY}`;
+    })
+    .join(' ');
+  const scorePath = history
+    .map((item, index) => {
+      const currentX = x(index);
+      const currentY = scoreY(item.scorePercent);
+      return `${index === 0 ? 'M' : 'L'} ${currentX} ${currentY}`;
     })
     .join(' ');
 
@@ -87,75 +76,30 @@ export function AdaptiveCurve({ ariaLabel, emptyMessage, history }: AdaptiveCurv
           role="img"
           aria-label={ariaLabel}
         >
-          <defs>
-            <filter id="adaptive-bar-shadow" x="-20%" y="-20%" width="150%" height="150%">
-              <feDropShadow
-                dx="0"
-                dy="5"
-                floodColor="#1b243c"
-                floodOpacity="0.12"
-                stdDeviation="4"
+          <text x={left} y={24} fontSize="13" fontWeight="700" fill="#167c78">
+            Score percent
+          </text>
+          <text x={left} y={336} fontSize="13" fontWeight="700" fill="#d89b35">
+            Difficulty level 1-5
+          </text>
+
+          {[0, 25, 50, 75].map((tick, index) =>
+            index % 2 === 0 ? (
+              <rect
+                key={`score-band-${tick}`}
+                x={left}
+                y={scoreY(tick + 25)}
+                width={plotWidth}
+                height={scoreY(tick) - scoreY(tick + 25)}
+                fill="#f7faf8"
               />
-            </filter>
-          </defs>
-
-          {[1, 2, 3, 4, 5].map((difficulty) => {
-            const depth = zOffset(difficulty);
-            return (
-              <g key={difficulty}>
-                <polygon
-                  fill={difficulty % 2 === 0 ? '#f6f9f8' : '#ffffff'}
-                  points={`${xStart + depth.x},${yBottom + depth.y} ${xEnd + depth.x},${
-                    yBottom + depth.y
-                  } ${xEnd + depth.x + barDepthX},${yBottom + depth.y + barDepthY} ${
-                    xStart + depth.x + barDepthX
-                  },${yBottom + depth.y + barDepthY}`}
-                  stroke="#d9dfdc"
-                  strokeWidth="1"
-                />
-                <line
-                  x1={xStart + depth.x}
-                  x2={xStart + depth.x}
-                  y1={yTop + depth.y}
-                  y2={yBottom + depth.y}
-                  stroke="#e3e8e5"
-                  strokeDasharray="4 5"
-                />
-                <line
-                  x1={xEnd + depth.x}
-                  x2={xEnd + depth.x}
-                  y1={yTop + depth.y}
-                  y2={yBottom + depth.y}
-                  stroke="#e3e8e5"
-                  strokeDasharray="4 5"
-                />
-                <text
-                  x={xEnd + depth.x + 34}
-                  y={yBottom + depth.y - 2}
-                  fontSize="12"
-                  fontWeight="700"
-                  fill="#d89b35"
-                >
-                  {difficulty}/5
-                </text>
-              </g>
-            );
-          })}
-
+            ) : null,
+          )}
           {[0, 25, 50, 75, 100].map((tick) => {
-            const y = yBottom - scoreHeight(tick);
-            const front = zOffset(1);
-            const back = zOffset(5);
+            const y = scoreY(tick);
             return (
               <g key={tick}>
-                <polyline
-                  fill="none"
-                  points={`${xStart + front.x},${y + front.y} ${xEnd + front.x},${y + front.y} ${
-                    xEnd + back.x
-                  },${y + back.y}`}
-                  stroke="#cfd8d4"
-                  strokeDasharray="5 6"
-                />
+                <line x1={left} x2={right} y1={y} y2={y} stroke="#d9dfdc" strokeDasharray="4 8" />
                 <text x={18} y={y + 4} fontSize="12" fill="#667085">
                   {tick}%
                 </text>
@@ -163,127 +107,187 @@ export function AdaptiveCurve({ ariaLabel, emptyMessage, history }: AdaptiveCurv
             );
           })}
 
-          <line x1={xStart} x2={xStart} y1={yTop} y2={yBottom} stroke="#8a948f" strokeWidth="1.5" />
-          <line
-            x1={xStart}
-            x2={xEnd}
-            y1={yBottom}
-            y2={yBottom}
-            stroke="#8a948f"
-            strokeWidth="1.5"
-          />
-          <line
-            x1={xEnd}
-            x2={xEnd + zOffset(5).x}
-            y1={yBottom}
-            y2={yBottom + zOffset(5).y}
-            stroke="#8a948f"
-            strokeWidth="1.5"
-          />
+          <line x1={left} x2={left} y1={scoreTop} y2={scoreBottom} stroke="#8a948f" />
+          <line x1={left} x2={right} y1={scoreBottom} y2={scoreBottom} stroke="#8a948f" />
 
-          <text x={xStart} y={34} fontSize="13" fontWeight="700" fill="#167c78">
-            Y: score percent
-          </text>
-          <text x={(xStart + xEnd) / 2 - 48} y={382} fontSize="13" fontWeight="700" fill="#1b243c">
-            X: quiz attempts
-          </text>
-          <text
-            x={xEnd + zOffset(5).x + 94}
-            y={yBottom + zOffset(5).y - 24}
-            textAnchor="end"
-            fontSize="13"
-            fontWeight="700"
-            fill="#d89b35"
-          >
-            Z: difficulty level
-          </text>
+          <g aria-hidden="true">
+            <line
+              x1={left}
+              x2={left + 28}
+              y1={42}
+              y2={42}
+              stroke={scoreLineColor}
+              strokeWidth="4"
+            />
+            <circle
+              cx={left + 14}
+              cy={42}
+              r="5"
+              fill="#ffffff"
+              stroke={scoreLineColor}
+              strokeWidth="3"
+            />
+            <text x={left + 38} y={46} fontSize="11" fill="#667085">
+              Score line
+            </text>
+            <line
+              x1={left + 136}
+              x2={left + 164}
+              y1={42}
+              y2={42}
+              stroke="#d89b35"
+              strokeWidth="3"
+            />
+            <circle cx={left + 150} cy={42} r="5" fill="#ffffff" stroke="#d89b35" strokeWidth="3" />
+            <text x={left + 174} y={46} fontSize="11" fill="#667085">
+              Difficulty step line
+            </text>
+          </g>
 
           {history.length > 1 ? (
             <path
-              d={topPath}
+              d={scorePath}
               fill="none"
-              stroke="#1b243c"
-              strokeDasharray="6 5"
+              stroke={scoreLineColor}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeWidth="2"
+              strokeWidth="4"
             />
           ) : null}
-
           {history.map((item, index) => {
-            const base = basePoint(index, item.difficulty);
-            const heightValue = Math.max(2, scoreHeight(item.scorePercent));
-            const topY = base.y - heightValue;
-            const left = base.x - barWidth / 2;
-            const right = base.x + barWidth / 2;
+            const center = x(index);
             const color = difficultyColors[item.difficulty - 1] ?? difficultyColors[0];
-            const labelPoint = topPoint(item, index);
+            const top = scoreY(item.scorePercent);
+            const scoreLabel = `${formatPercent(item.scorePercent)}%`;
+            const scoreLabelWidth = Math.max(34, scoreLabel.length * 7 + 14);
+            const scoreBadgeY = Math.max(48, top - 29);
             return (
               <g key={item.attemptId}>
                 <line
-                  x2={base.x}
-                  x1={base.x}
-                  y2={base.y}
-                  y1={yTop + zOffset(item.difficulty).y}
-                  stroke="#167c78"
+                  x1={center}
+                  x2={center}
+                  y1={top}
+                  y2={scoreBottom}
+                  stroke="#cfd8d4"
                   strokeDasharray="3 6"
-                  strokeWidth="1.5"
                 />
-                <g filter="url(#adaptive-bar-shadow)">
-                  <rect
-                    fill={color}
-                    height={heightValue}
-                    rx="1"
-                    width={barWidth}
-                    x={left}
-                    y={topY}
-                  />
-                  <polygon
-                    fill="#f3f7f5"
-                    fillOpacity="0.58"
-                    points={`${left},${topY} ${left + barDepthX},${topY + barDepthY} ${
-                      right + barDepthX
-                    },${topY + barDepthY} ${right},${topY}`}
-                    stroke="#ffffff"
-                    strokeOpacity="0.7"
-                  />
-                  <polygon
-                    fill="#1b243c"
-                    fillOpacity="0.18"
-                    points={`${right},${topY} ${right + barDepthX},${topY + barDepthY} ${
-                      right + barDepthX
-                    },${base.y + barDepthY} ${right},${base.y}`}
-                  />
-                </g>
                 <circle
-                  cx={labelPoint.x}
-                  cy={labelPoint.y}
-                  r="4.5"
+                  cx={center}
+                  cy={top}
+                  r="6"
                   fill="#ffffff"
-                  stroke={color}
-                  strokeWidth="3"
+                  stroke={scoreLineColor}
+                  strokeWidth="4"
+                />
+                <rect
+                  x={center - scoreLabelWidth / 2}
+                  y={scoreBadgeY}
+                  width={scoreLabelWidth}
+                  height="20"
+                  rx="10"
+                  fill="#ffffff"
+                  stroke="#d9dfdc"
                 />
                 <text
-                  x={base.x + barDepthX / 2}
-                  y={yBottom + 34}
+                  x={center}
+                  y={scoreBadgeY + 14}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fontWeight="700"
+                  fill="#1b243c"
+                >
+                  {scoreLabel}
+                </text>
+                <text
+                  x={center}
+                  y={scoreBottom + 24}
                   textAnchor="middle"
                   fontSize="12"
                   fill="#667085"
                 >
                   Q{index + 1}
                 </text>
-                {item.scorePercent > 0 ? (
-                  <text
-                    x={labelPoint.x}
-                    y={labelPoint.y - 10}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="700"
-                    fill="#1b243c"
-                  >
-                    {formatPercent(item.scorePercent)}%
-                  </text>
-                ) : null}
+                <rect
+                  x={center - 28}
+                  y={scoreBottom + 30}
+                  width="56"
+                  height="18"
+                  rx="9"
+                  fill={color}
+                  fillOpacity="0.12"
+                />
+                <text
+                  x={center}
+                  y={scoreBottom + 43}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="700"
+                  fill={color}
+                >
+                  Diff {item.difficulty}/5
+                </text>
+              </g>
+            );
+          })}
+
+          {[1, 2, 3, 4, 5].map((difficulty) => {
+            const y = difficultyY(difficulty);
+            return (
+              <g key={difficulty}>
+                <line x1={left} x2={right} y1={y} y2={y} stroke="#e2e8e4" strokeDasharray="4 8" />
+                <text x={right + 12} y={y + 4} fontSize="12" fontWeight="700" fill="#d89b35">
+                  {difficulty}/5
+                </text>
+              </g>
+            );
+          })}
+          <line x1={left} x2={left} y1={difficultyTop} y2={difficultyBottom} stroke="#8a948f" />
+          <line x1={left} x2={right} y1={difficultyBottom} y2={difficultyBottom} stroke="#8a948f" />
+          {history.length > 1 ? (
+            <path
+              d={difficultyPath}
+              fill="none"
+              stroke="#d89b35"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="3"
+            />
+          ) : null}
+          {history.map((item, index) => {
+            const center = x(index);
+            const y = difficultyY(item.difficulty);
+            const color = difficultyColors[item.difficulty - 1] ?? difficultyColors[0];
+            return (
+              <g key={`${item.attemptId}-difficulty`}>
+                <circle cx={center} cy={y} r="5" fill="#ffffff" stroke={color} strokeWidth="3" />
+                <rect
+                  x={center - 19}
+                  y={y - 29}
+                  width="38"
+                  height="18"
+                  rx="9"
+                  fill="#ffffff"
+                  stroke="#e2e8e4"
+                />
+                <text
+                  x={center}
+                  y={y - 16}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fontWeight="700"
+                  fill={color}
+                >
+                  {item.difficulty}/5
+                </text>
+                <text
+                  x={center}
+                  y={difficultyBottom + 24}
+                  textAnchor="middle"
+                  fontSize="12"
+                  fill="#667085"
+                >
+                  Q{index + 1}
+                </text>
               </g>
             );
           })}
