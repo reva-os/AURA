@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@aura/db';
 import {
+  adaptDifficultyFromScore,
   errorResponseSchema,
   generateQuizRequestSchema,
   generateQuizResponseSchema,
@@ -59,6 +60,8 @@ const jobPayload = (job: {
 
 const answerKeySchema = z.object({ correctChoiceId: z.enum(['A', 'B', 'C', 'D']) });
 const choicesSchema = z.array(z.object({ id: z.enum(['A', 'B', 'C', 'D']), text: z.string() }));
+const scorePercent = (score: number | null, maxScore: number | null) =>
+  maxScore ? ((score ?? 0) / maxScore) * 100 : 0;
 
 export async function registerQuizRoutes(
   app: FastifyInstance,
@@ -112,11 +115,44 @@ export async function registerQuizRoutes(
           error: { code: 'LESSON_NOT_FOUND', details: {}, message: 'Lesson was not found' },
         });
       }
+      if (request.body.retake) {
+        const previousQuiz = await database.quiz.findFirst({
+          where: { id: request.body.retake.previousQuizId, lessonId: lesson.id },
+        });
+        if (!previousQuiz) {
+          return reply.code(404).send({
+            error: {
+              code: 'QUIZ_NOT_FOUND',
+              details: {},
+              message: 'Previous quiz was not found for this lesson',
+            },
+          });
+        }
+      }
+      const latestCourseAttempt = await database.quizAttempt.findFirst({
+        include: { quiz: true },
+        orderBy: { submittedAt: 'desc' },
+        where: {
+          learnerId: auth.sub,
+          submittedAt: { not: null },
+          quiz: {
+            lesson: {
+              module: { courseVersion: { courseId: lesson.module.courseVersion.course.id } },
+            },
+          },
+        },
+      });
+      const difficulty = latestCourseAttempt
+        ? adaptDifficultyFromScore({
+            currentDifficulty: latestCourseAttempt.quiz.difficulty,
+            scorePercent: scorePercent(latestCourseAttempt.score, latestCourseAttempt.maxScore),
+          })
+        : request.body.difficulty;
       const job = await database.aIGenerationJob.create({
         data: {
           courseId: lesson.module.courseVersion.course.id,
           idempotencyKey: `quiz:${lesson.id}:${randomUUID()}`,
-          inputJson: request.body,
+          inputJson: { ...request.body, difficulty },
           lessonId: lesson.id,
           type: 'QUIZ_GENERATE',
           userId: auth.sub,
@@ -159,8 +195,11 @@ export async function registerQuizRoutes(
       }
       return reply.send({
         quiz: {
+          courseId: quiz.lesson?.module.courseVersion.course.id ?? null,
+          courseTitle: quiz.lesson?.module.courseVersion.course.title ?? null,
           difficulty: quiz.difficulty,
           id: quiz.id,
+          lessonId: quiz.lessonId,
           questions: quiz.questions.map((question) => ({
             choices: choicesSchema.parse(question.choicesJson),
             difficulty: question.difficulty,

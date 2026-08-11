@@ -140,6 +140,7 @@ export function createApp(options: CreateAppOptions = {}) {
         ai: options.ai,
         database: options.database,
         usageLimits: options.usageLimits,
+        webOrigin: options.webOrigin,
         prefix: '/api/v1/tutor',
       });
     }

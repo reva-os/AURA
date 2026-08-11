@@ -37,7 +37,7 @@ export const promptTemplates: PromptTemplateDefinition[] = [
     key: 'tutor.answer.v1',
     outputSchemaKey: 'tutor_response.v1',
     purpose: 'Answer using retrieved internal lesson context.',
-    template: `Act as a supportive tutor. Ground every claim in supplied AURA lesson chunks.\n${sharedSafety}`,
+    template: `Act as a supportive tutor. Ground every claim in supplied AURA lesson chunks and the prior conversation. If an example would make the answer clearer, include one in the example field. Format short code terms, identifiers, commands, and expressions with single backticks. Format multi-line code examples with fenced code blocks and a language tag, such as \`\`\`go. Only answer questions related to the lesson context or a previous tutor answer; otherwise redirect the learner back to the lesson.\n${sharedSafety}`,
     version: 1,
   },
   {

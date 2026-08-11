@@ -1,15 +1,16 @@
 'use client';
 
 import {
+  generationStatusResponseSchema,
   quizAttemptResultSchema,
   quizAttemptStartResponseSchema,
   quizClientResponseSchema,
 } from '@aura/shared';
 import type { z } from 'zod';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, LoaderCircle, XCircle } from 'lucide-react';
+import { CheckCircle2, LoaderCircle, RefreshCw, XCircle } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { PageFrame } from '../../../../components/page-frame';
 import { useAuth } from '../../../../features/auth/auth-context';
@@ -17,8 +18,12 @@ import { useAuth } from '../../../../features/auth/auth-context';
 type Quiz = z.infer<typeof quizClientResponseSchema>['quiz'];
 type Result = z.infer<typeof quizAttemptResultSchema>;
 
+const nextRetakeDifficulty = (currentDifficulty: number, wrongAnswerRatio: number) =>
+  wrongAnswerRatio >= 0.5 ? Math.max(1, currentDifficulty - 1) : Math.min(5, currentDifficulty + 1);
+
 export default function QuizPage() {
   const { quizId } = useParams<{ quizId: string }>();
+  const router = useRouter();
   const { request } = useAuth();
   const quiz = useQuery({
     queryKey: ['quiz', quizId],
@@ -27,6 +32,10 @@ export default function QuizPage() {
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
   const [result, setResult] = useState<Result | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [retaking, setRetaking] = useState<'different_questions' | 'reframed_questions' | null>(
+    null,
+  );
+  const [retakeError, setRetakeError] = useState('');
   const submit = async (data: Quiz) => {
     setSubmitting(true);
     const started = quizAttemptStartResponseSchema.parse(
@@ -44,6 +53,45 @@ export default function QuizPage() {
     setResult(quizAttemptResultSchema.parse(response));
     setSubmitting(false);
   };
+  const startRetake = async () => {
+    const currentQuiz = quiz.data;
+    if (!currentQuiz?.lessonId || !result) return;
+    const wrongAnswerRatio =
+      result.attempt.maxScore > 0
+        ? (result.attempt.maxScore - result.attempt.score) / result.attempt.maxScore
+        : 1;
+    const style = wrongAnswerRatio >= 0.5 ? 'reframed_questions' : 'different_questions';
+    const difficulty = nextRetakeDifficulty(currentQuiz.difficulty, wrongAnswerRatio);
+    try {
+      setRetakeError('');
+      setRetaking(style);
+      const created = generationStatusResponseSchema.parse(
+        await request(`/lessons/${currentQuiz.lessonId}/quizzes/generate`, {
+          body: JSON.stringify({
+            difficulty,
+            retake: { previousQuizId: currentQuiz.id, style },
+          }),
+          method: 'POST',
+        }),
+      );
+      let status = created.job.status;
+      let outputRefId = created.job.outputRefId;
+      while (status === 'QUEUED' || status === 'RUNNING') {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_250));
+        const latest = generationStatusResponseSchema.parse(
+          await request(`/jobs/${created.job.id}`),
+        );
+        status = latest.job.status;
+        outputRefId = latest.job.outputRefId;
+        if (status === 'FAILED') throw new Error(latest.job.error ?? 'Retake generation failed');
+      }
+      if (!outputRefId) throw new Error('Retake generation finished without a quiz.');
+      router.push(`/quizzes/${outputRefId}`);
+    } catch (error) {
+      setRetakeError(error instanceof Error ? error.message : 'The retake could not be generated.');
+      setRetaking(null);
+    }
+  };
   if (quiz.isLoading)
     return (
       <div className="grid min-h-[60vh] place-items-center">
@@ -51,6 +99,8 @@ export default function QuizPage() {
       </div>
     );
   if (!quiz.data) return <div className="p-10 text-[var(--danger)]">Quiz unavailable.</div>;
+  const canRetake = result && result.attempt.maxScore > result.attempt.score;
+  const progressHref = quiz.data.courseId ? `/courses/${quiz.data.courseId}/progress` : '/progress';
   return (
     <PageFrame
       eyebrow={`Difficulty ${quiz.data.difficulty}`}
@@ -71,12 +121,34 @@ export default function QuizPage() {
             {result.attempt.score}/{result.attempt.maxScore}
           </p>
           <p className="mt-3 text-white/75">{result.recommendation?.reason}</p>
-          <Link
-            href="/progress"
-            className="mt-5 inline-flex rounded-[var(--radius-sm)] bg-white px-4 py-2 font-bold text-[var(--indigo-deep)]"
-          >
-            View progress
-          </Link>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link
+              href={progressHref}
+              className="inline-flex h-10 items-center rounded-[var(--radius-sm)] bg-white px-4 font-bold text-[var(--indigo-deep)]"
+            >
+              View course progress
+            </Link>
+            {canRetake ? (
+              <button
+                type="button"
+                onClick={() => void startRetake()}
+                disabled={Boolean(retaking)}
+                className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--saffron)] px-4 font-bold text-[var(--ink)] disabled:opacity-60"
+              >
+                {retaking ? (
+                  <LoaderCircle className="animate-spin" size={17} />
+                ) : (
+                  <RefreshCw size={17} />
+                )}
+                Re-try test
+              </button>
+            ) : null}
+          </div>
+          {retakeError ? (
+            <p className="mt-4 text-sm font-semibold text-red-100" role="alert">
+              {retakeError}
+            </p>
+          ) : null}
         </section>
       ) : null}
       <ol className="mt-6 space-y-5">

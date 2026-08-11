@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recommendNextAction, updateMastery } from './adaptive.js';
+import { adaptDifficultyFromScore, recommendNextAction, updateMastery } from './adaptive.js';
 
 describe('explainable mastery rules', () => {
   it('keeps unseen topics explicitly unassessed until evidence exists', () => {
@@ -24,5 +24,16 @@ describe('explainable mastery rules', () => {
     expect(recommendNextAction({ confidence: 0.5, evidenceCount: 4, score: 0.42 })).toMatchObject({
       action: 'review_prerequisite',
     });
+  });
+
+  it('lowers quiz difficulty after scores below 50 percent', () => {
+    expect(adaptDifficultyFromScore({ currentDifficulty: 3, scorePercent: 42.9 })).toBe(2);
+    expect(adaptDifficultyFromScore({ currentDifficulty: 1, scorePercent: 0 })).toBe(1);
+  });
+
+  it('raises quiz difficulty after scores above 50 percent and holds at 50 percent', () => {
+    expect(adaptDifficultyFromScore({ currentDifficulty: 3, scorePercent: 60 })).toBe(4);
+    expect(adaptDifficultyFromScore({ currentDifficulty: 5, scorePercent: 100 })).toBe(5);
+    expect(adaptDifficultyFromScore({ currentDifficulty: 3, scorePercent: 50 })).toBe(3);
   });
 });

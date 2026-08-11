@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import {
   classifyInputPolicy,
   courseOutlineSchema,
@@ -10,7 +11,11 @@ import {
 import type { AIProvider, GenerationResult } from '@aura/ai';
 import { Prisma } from '@aura/db';
 import type { AIGenerationJob, PrismaClient } from '@aura/db';
-import { generateCourseRequestSchema } from '@aura/shared';
+import {
+  adaptDifficultyFromScore,
+  generateCourseRequestSchema,
+  generateQuizRequestSchema,
+} from '@aura/shared';
 import { z } from 'zod';
 
 interface ProcessorQueue {
@@ -32,11 +37,56 @@ interface GenerationProcessorOptions {
   queue: ProcessorQueue;
 }
 
+type QuizQuestion = z.infer<typeof quizSchema>['questions'][number];
+
 const template = (key: string) => {
   const found = promptTemplates.find((item) => item.key === key);
   if (!found) throw new Error(`Prompt template ${key} is not registered`);
   return found;
 };
+
+const scorePercent = (score: number | null, maxScore: number | null) =>
+  maxScore ? ((score ?? 0) / maxScore) * 100 : 0;
+const choiceIds = ['A', 'B', 'C', 'D'] as const;
+
+function shuffle<T>(items: T[]) {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomInt(index + 1);
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex] as T, shuffled[index] as T];
+  }
+  return shuffled;
+}
+
+function randomizeQuestionChoices(question: QuizQuestion) {
+  const shuffledChoices = shuffle(question.choices);
+  const correctIndex = shuffledChoices.findIndex(
+    (choice) => choice.id === question.correctChoiceId,
+  );
+  const originalIndex = choiceIds.indexOf(question.correctChoiceId);
+  if (correctIndex === originalIndex && correctIndex >= 0) {
+    const swapIndex = (correctIndex + 1) % shuffledChoices.length;
+    [shuffledChoices[correctIndex], shuffledChoices[swapIndex]] = [
+      shuffledChoices[swapIndex] as QuizQuestion['choices'][number],
+      shuffledChoices[correctIndex] as QuizQuestion['choices'][number],
+    ];
+  }
+  const shuffled = shuffledChoices.map((choice, index) => {
+    const id = choiceIds[index];
+    if (!id) throw new Error('Quiz questions must have exactly four choices');
+    return {
+      originalId: choice.id,
+      randomized: { id, text: choice.text },
+    };
+  });
+  const correctChoiceId =
+    shuffled.find((choice) => choice.originalId === question.correctChoiceId)?.randomized.id ??
+    question.correctChoiceId;
+  return {
+    choices: shuffled.map((choice) => choice.randomized),
+    correctChoiceId,
+  };
+}
 
 export class GenerationProcessor {
   constructor(private readonly options: GenerationProcessorOptions) {}
@@ -370,6 +420,25 @@ export class GenerationProcessor {
     );
     if (!safety.data.allowed) throw new Error(safety.data.learnerMessage);
 
+    const latestCourseAttempt = await this.options.database.quizAttempt.findFirst({
+      include: { quiz: true },
+      orderBy: { submittedAt: 'desc' },
+      where: {
+        learnerId: job.userId,
+        submittedAt: { not: null },
+        quiz: {
+          lesson: {
+            module: { courseVersion: { courseId: job.courseId } },
+          },
+        },
+      },
+    });
+    const adaptiveDifficulty = latestCourseAttempt
+      ? adaptDifficultyFromScore({
+          currentDifficulty: latestCourseAttempt.quiz.difficulty,
+          scorePercent: scorePercent(latestCourseAttempt.score, latestCourseAttempt.maxScore),
+        })
+      : lesson.difficulty;
     const lessonPrompt = template('lesson_content.generate.v1');
     const generated = await generateStructured({
       maxRetries: 2,
@@ -384,7 +453,7 @@ export class GenerationProcessor {
               title: lesson.module.courseVersion.course.title,
             },
             lesson: {
-              difficulty: lesson.difficulty,
+              difficulty: adaptiveDifficulty,
               estimatedMinutes: lesson.estimatedMinutes,
               summary: lesson.summary,
               title: lesson.title,
@@ -434,7 +503,10 @@ export class GenerationProcessor {
           version: (latest._max.version ?? 0) + 1,
         },
       });
-      await transaction.lesson.update({ data: { status: 'READY' }, where: { id: lesson.id } });
+      await transaction.lesson.update({
+        data: { difficulty: adaptiveDifficulty, status: 'READY' },
+        where: { id: lesson.id },
+      });
       await transaction.aIGenerationJob.update({
         data: {
           completedAt: new Date(),
@@ -554,7 +626,7 @@ export class GenerationProcessor {
     if (!job.lessonId || !job.courseId) {
       throw new Error('Quiz generation job is missing lesson or course context');
     }
-    const input = z.object({ difficulty: z.number().int().min(1).max(5) }).parse(job.inputJson);
+    const input = generateQuizRequestSchema.parse(job.inputJson);
     const lesson = await this.options.database.lesson.findFirstOrThrow({
       include: {
         contents: { orderBy: { version: 'desc' }, take: 1 },
@@ -586,6 +658,12 @@ export class GenerationProcessor {
     );
     if (!safety.data.allowed) throw new Error(safety.data.learnerMessage);
 
+    const previousQuiz = input.retake
+      ? await this.options.database.quiz.findFirst({
+          include: { questions: { orderBy: { orderIndex: 'asc' } } },
+          where: { id: input.retake.previousQuizId, lessonId: lesson.id },
+        })
+      : null;
     const quizPrompt = template('quiz.generate.v1');
     const generated = await generateStructured({
       maxRetries: 2,
@@ -595,6 +673,17 @@ export class GenerationProcessor {
           content: JSON.stringify({
             difficulty: input.difficulty,
             lesson: lessonContentSchema.parse(content.contentJson),
+            retake: input.retake
+              ? {
+                  instruction:
+                    input.retake.style === 'reframed_questions'
+                      ? 'Create a retake that assesses the same lesson content with differently framed prompts, examples, and distractors. Do not copy prior wording.'
+                      : 'Create a retake with different questions from the same lesson content. Avoid repeating prior prompts and examples.',
+                  previousQuestionPrompts:
+                    previousQuiz?.questions.map((question) => question.prompt) ?? [],
+                  style: input.retake.style,
+                }
+              : undefined,
             schema: z.toJSONSchema(quizSchema),
             topics: lesson.topics.map(({ topic }) => topic.name),
           }),
@@ -617,22 +706,25 @@ export class GenerationProcessor {
     await this.options.database.$transaction(async (transaction) => {
       const quiz = await transaction.quiz.create({
         data: {
-          difficulty: generated.data.difficulty,
+          difficulty: input.difficulty,
           generatedByJobId: job.id,
           lessonId: lesson.id,
           topicId: lesson.topics[0]?.topicId,
           title: generated.data.title,
           questions: {
-            create: generated.data.questions.map((question, orderIndex) => ({
-              answerKeyJson: { correctChoiceId: question.correctChoiceId },
-              choicesJson: question.choices,
-              difficulty: question.difficulty,
-              explanation: question.explanation,
-              orderIndex: orderIndex + 1,
-              prompt: question.prompt,
-              topicTags: question.topicTags,
-              type: question.type,
-            })),
+            create: generated.data.questions.map((question, orderIndex) => {
+              const randomized = randomizeQuestionChoices(question);
+              return {
+                answerKeyJson: { correctChoiceId: randomized.correctChoiceId },
+                choicesJson: randomized.choices,
+                difficulty: question.difficulty,
+                explanation: question.explanation,
+                orderIndex: orderIndex + 1,
+                prompt: question.prompt,
+                topicTags: question.topicTags,
+                type: question.type,
+              };
+            }),
           },
         },
       });

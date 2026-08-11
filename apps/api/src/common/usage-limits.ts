@@ -8,7 +8,7 @@ export interface UsageLimits {
 }
 
 export const defaultUsageLimits: UsageLimits = {
-  contentGenerationsPerDay: 30,
+  contentGenerationsPerDay: 60,
   courseGenerationsPerDay: 10,
   tutorMessagesPerHour: 60,
 };

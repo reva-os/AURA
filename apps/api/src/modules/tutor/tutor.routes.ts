@@ -38,6 +38,7 @@ interface TutorRoutesOptions {
   ai: TutorAIConfig;
   database: PrismaClient;
   usageLimits?: UsageLimits;
+  webOrigin?: string;
 }
 
 interface RetrievedChunk {
@@ -124,7 +125,12 @@ async function retrieveContext(
 
 export async function registerTutorRoutes(
   app: FastifyInstance,
-  { ai, database, usageLimits = defaultUsageLimits }: TutorRoutesOptions,
+  {
+    ai,
+    database,
+    usageLimits = defaultUsageLimits,
+    webOrigin = 'http://localhost:3000',
+  }: TutorRoutesOptions,
 ) {
   const routes = app.withTypeProvider<ZodTypeProvider>();
 
@@ -345,6 +351,11 @@ export async function registerTutorRoutes(
         });
       }
 
+      const recentMessages = await database.tutorMessage.findMany({
+        orderBy: { createdAt: 'asc' },
+        take: 8,
+        where: { sessionId: session.id, safetyStatus: { not: 'BLOCKED' } },
+      });
       const tutorPrompt = getPrompt('tutor.answer.v1');
       const generated = await generateStructured({
         maxRetries: 2,
@@ -354,7 +365,16 @@ export async function registerTutorRoutes(
             content: JSON.stringify({
               contextBoundary: 'AURA_LESSON_CONTEXT',
               lessonChunks: chunks,
+              priorConversation: recentMessages.map((message) => ({
+                content: message.content,
+                role: message.role,
+              })),
               question: request.body.content,
+              responseRules: [
+                'Answer only if the question is related to the lesson chunks or prior tutor answer.',
+                'Use the example field when a concrete example would help the learner.',
+                'If the question is unrelated, briefly say what lesson topic you can help with instead.',
+              ],
               schema: z.toJSONSchema(tutorResponseSchema),
             }),
             role: 'user',
@@ -373,6 +393,9 @@ export async function registerTutorRoutes(
       const responseData = deterministicPolicy.notice
         ? { ...generated.data, answer: `${deterministicPolicy.notice}\n\n${generated.data.answer}` }
         : generated.data;
+      const assistantContent = responseData.example
+        ? `${responseData.answer}\n\nExample: ${responseData.example}`
+        : responseData.answer;
       const [, assistantMessage] = await database.$transaction([
         database.tutorMessage.create({
           data: {
@@ -386,7 +409,7 @@ export async function registerTutorRoutes(
         database.tutorMessage.create({
           data: {
             citationsJson: citations,
-            content: responseData.answer,
+            content: assistantContent,
             role: 'ASSISTANT',
             safetyStatus: generated.data.safetyFlags.length ? 'FLAGGED' : 'SAFE',
             sessionId: session.id,
@@ -437,13 +460,21 @@ export async function registerTutorRoutes(
 
       reply.hijack();
       reply.raw.writeHead(200, {
+        'Access-Control-Allow-Credentials': 'true',
+        'Access-Control-Allow-Origin': webOrigin,
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         'Content-Type': 'text/event-stream; charset=utf-8',
+        Vary: 'Origin',
         'X-Accel-Buffering': 'no',
       });
       reply.raw.write(`event: meta\ndata: ${JSON.stringify({ citations })}\n\n`);
       reply.raw.write(`event: chunk\ndata: ${JSON.stringify({ text: responseData.answer })}\n\n`);
+      if (responseData.example) {
+        reply.raw.write(
+          `event: chunk\ndata: ${JSON.stringify({ text: `\n\nExample: ${responseData.example}` })}\n\n`,
+        );
+      }
       reply.raw.end(
         `event: complete\ndata: ${JSON.stringify({ messageId: assistantMessage.id, response: responseData })}\n\n`,
       );

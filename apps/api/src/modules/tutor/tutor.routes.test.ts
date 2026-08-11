@@ -33,6 +33,8 @@ describe('contextual tutor HTTP contract', () => {
     const provider = new SequenceProvider([
       JSON.stringify(safeClassificationFixture),
       JSON.stringify(tutorResponseFixture),
+      JSON.stringify(safeClassificationFixture),
+      JSON.stringify(tutorResponseFixture),
     ]);
     const app = createApp({
       ai: {
@@ -44,6 +46,7 @@ describe('contextual tutor HTTP contract', () => {
       auth,
       database: db,
       logger: false,
+      webOrigin: 'http://127.0.0.1:3000',
     });
     const user = await db.user.create({
       data: {
@@ -129,15 +132,31 @@ describe('contextual tutor HTTP contract', () => {
     const answer = await app.inject({
       method: 'POST',
       url: `/api/v1/tutor/sessions/${session.id}/messages`,
-      headers,
+      headers: { ...headers, origin: 'http://127.0.0.1:3000' },
       payload: { content: 'Can you explain variables with a simple example?' },
     });
 
     expect(answer.statusCode).toBe(200);
+    expect(answer.headers['access-control-allow-credentials']).toBe('true');
+    expect(answer.headers['access-control-allow-origin']).toBe('http://127.0.0.1:3000');
     expect(answer.headers['content-type']).toContain('text/event-stream');
     expect(answer.body).toContain(tutorResponseFixture.answer);
+    expect(answer.body).toContain(tutorResponseFixture.example);
     expect(answer.body).toContain(chunk.id);
     expect(await db.tutorMessage.count({ where: { sessionId: session.id } })).toBe(2);
+    const followUp = await app.inject({
+      method: 'POST',
+      url: `/api/v1/tutor/sessions/${session.id}/messages`,
+      headers: { ...headers, origin: 'http://127.0.0.1:3000' },
+      payload: { content: 'Can you give another example from that answer?' },
+    });
+    expect(followUp.statusCode).toBe(200);
+    const tutorPromptPayload = provider.requests[3]?.messages.find(
+      (message) => message.role === 'user',
+    )?.content;
+    expect(tutorPromptPayload).toContain('priorConversation');
+    expect(tutorPromptPayload).toContain(tutorResponseFixture.answer);
+    expect(tutorPromptPayload).toContain('Use the example field');
     await app.close();
   });
 });

@@ -10,6 +10,13 @@ export interface MasteryEvidence {
   previous: MasteryState;
 }
 
+export type DifficultyLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface DifficultyEvidence {
+  currentDifficulty: number;
+  scorePercent: number;
+}
+
 export type RecommendationAction =
   'continue' | 'review_summary' | 'review_prerequisite' | 'take_quiz';
 
@@ -28,6 +35,15 @@ const difficultyWeights = {
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 const round = (value: number) => Math.round(value * 1_000) / 1_000;
+const clampDifficulty = (value: number): DifficultyLevel =>
+  Math.min(5, Math.max(1, Math.round(value))) as DifficultyLevel;
+
+export function adaptDifficultyFromScore(evidence: DifficultyEvidence): DifficultyLevel {
+  const current = clampDifficulty(evidence.currentDifficulty);
+  if (evidence.scorePercent < 50) return clampDifficulty(current - 1);
+  if (evidence.scorePercent > 50) return clampDifficulty(current + 1);
+  return current;
+}
 
 export function updateMastery(evidence: MasteryEvidence): MasteryState {
   const evidenceScore = clamp(

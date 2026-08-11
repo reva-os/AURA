@@ -3,6 +3,12 @@ import { generationJobSchema } from './course.js';
 
 export const generateQuizRequestSchema = z.object({
   difficulty: z.number().int().min(1).max(5).default(2),
+  retake: z
+    .object({
+      previousQuizId: z.uuid(),
+      style: z.enum(['different_questions', 'reframed_questions']).default('different_questions'),
+    })
+    .optional(),
 });
 
 export const generateQuizResponseSchema = z.object({ job: generationJobSchema });
@@ -11,8 +17,11 @@ const choiceSchema = z.object({ id: z.enum(['A', 'B', 'C', 'D']), text: z.string
 
 export const quizClientResponseSchema = z.object({
   quiz: z.object({
+    courseId: z.uuid().nullable(),
+    courseTitle: z.string().nullable(),
     difficulty: z.number().int().min(1).max(5),
     id: z.uuid(),
+    lessonId: z.uuid().nullable(),
     questions: z.array(
       z.object({
         choices: z.array(choiceSchema).length(4),

@@ -167,7 +167,7 @@ describe('course generation worker seam', () => {
                 title: 'Foundations',
                 lessons: {
                   create: {
-                    difficulty: 1,
+                    difficulty: 3,
                     estimatedMinutes: 20,
                     orderIndex: 1,
                     status: 'GENERATING',
@@ -184,6 +184,18 @@ describe('course generation worker seam', () => {
     });
     const lesson = course.versions[0]?.modules[0]?.lessons[0];
     if (!lesson) throw new Error('Test lesson was not created');
+    const difficultQuiz = await db.quiz.create({
+      data: { difficulty: 3, lessonId: lesson.id, title: 'Advanced variables checkpoint' },
+    });
+    await db.quizAttempt.create({
+      data: {
+        learnerId: user.id,
+        maxScore: 5,
+        quizId: difficultQuiz.id,
+        score: 0,
+        submittedAt: new Date(),
+      },
+    });
     const job = await db.aIGenerationJob.create({
       data: {
         courseId: course.id,
@@ -214,11 +226,16 @@ describe('course generation worker seam', () => {
 
     await processor.process('lesson.generate', job.id);
 
+    const lessonPromptPayload = provider.requests[1]?.messages.find(
+      (message) => message.role === 'user',
+    )?.content;
+    expect(lessonPromptPayload).toContain('"difficulty":2');
     const generatedLesson = await db.lesson.findUniqueOrThrow({
       include: { contents: true },
       where: { id: lesson.id },
     });
     expect(generatedLesson.status).toBe('READY');
+    expect(generatedLesson.difficulty).toBe(2);
     expect(generatedLesson.contents[0]?.validationStatus).toBe('VALID');
     expect(queue.jobs).toEqual([
       expect.objectContaining({ name: 'embedding.create', data: { jobId: expect.any(String) } }),
@@ -315,7 +332,7 @@ describe('course generation worker seam', () => {
     );
   });
 
-  it('stores answer keys server-side for a validated generated quiz', async () => {
+  it('stores answer keys server-side for a validated generated retake quiz', async () => {
     const user = await db.user.create({
       data: {
         email: 'worker.learner@aura.local',
@@ -368,11 +385,37 @@ describe('course generation worker seam', () => {
         },
       },
     });
+    const previousQuiz = await db.quiz.create({
+      data: {
+        difficulty: 1,
+        lessonId: lesson.id,
+        title: 'Earlier variables checkpoint',
+        questions: {
+          create: {
+            answerKeyJson: { correctChoiceId: 'B' },
+            choicesJson: [
+              { id: 'A', text: 'First' },
+              { id: 'B', text: 'Second' },
+              { id: 'C', text: 'Third' },
+              { id: 'D', text: 'Fourth' },
+            ],
+            difficulty: 1,
+            explanation: 'B is the correct choice.',
+            orderIndex: 1,
+            prompt: 'What did the earlier quiz ask about variables?',
+            topicTags: ['Variables'],
+          },
+        },
+      },
+    });
     const job = await db.aIGenerationJob.create({
       data: {
         courseId: course.id,
         idempotencyKey: `test-quiz-${lesson.id}`,
-        inputJson: { difficulty: 1 },
+        inputJson: {
+          difficulty: 1,
+          retake: { previousQuizId: previousQuiz.id, style: 'different_questions' },
+        },
         lessonId: lesson.id,
         type: 'QUIZ_GENERATE',
         userId: user.id,
@@ -397,11 +440,35 @@ describe('course generation worker seam', () => {
 
     await processor.process('quiz.generate', job.id);
 
+    const quizPromptPayload = provider.requests[1]?.messages.find(
+      (message) => message.role === 'user',
+    )?.content;
+    expect(quizPromptPayload).toContain('What did the earlier quiz ask about variables?');
+    expect(quizPromptPayload).toContain('Create a retake with different questions');
     const quiz = await db.quiz.findFirstOrThrow({
-      include: { questions: true },
-      where: { lessonId: lesson.id },
+      include: { questions: { orderBy: { orderIndex: 'asc' } } },
+      where: { generatedByJobId: job.id },
     });
     expect(quiz.questions).toHaveLength(3);
-    expect(quiz.questions[0]?.answerKeyJson).toEqual({ correctChoiceId: 'B' });
+    for (const storedQuestion of quiz.questions) {
+      const sourceQuestion = quizFixture.questions.find(
+        (question) => question.prompt === storedQuestion.prompt,
+      );
+      if (!sourceQuestion) throw new Error('Stored question did not come from the fixture');
+      const sourceCorrectText = sourceQuestion.choices.find(
+        (choice) => choice.id === sourceQuestion.correctChoiceId,
+      )?.text;
+      const choices = storedQuestion.choicesJson as Array<{
+        id: 'A' | 'B' | 'C' | 'D';
+        text: string;
+      }>;
+      const answerKey = storedQuestion.answerKeyJson as { correctChoiceId: 'A' | 'B' | 'C' | 'D' };
+
+      expect(choices.map((choice) => choice.id)).toEqual(['A', 'B', 'C', 'D']);
+      expect(choices.find((choice) => choice.id === answerKey.correctChoiceId)?.text).toBe(
+        sourceCorrectText,
+      );
+      expect(answerKey.correctChoiceId).not.toBe(sourceQuestion.correctChoiceId);
+    }
   });
 });

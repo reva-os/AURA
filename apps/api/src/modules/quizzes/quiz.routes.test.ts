@@ -19,10 +19,20 @@ const auth = {
   secureCookies: false,
 };
 
+class RecordingQueue {
+  jobs: Array<{ data: { jobId: string }; name: string }> = [];
+
+  async add(name: string, data: { jobId: string }) {
+    this.jobs.push({ data, name });
+  }
+}
+
 describe('quiz-taking HTTP contract', () => {
-  const app = createApp({ auth, database: db, logger: false });
+  const queue = new RecordingQueue();
+  const app = createApp({ auth, database: db, generationQueue: queue, logger: false });
 
   beforeEach(async () => {
+    queue.jobs = [];
     await db.user.deleteMany({ where: { email: 'quiz.learner@aura.local' } });
   });
 
@@ -143,7 +153,7 @@ describe('quiz-taking HTTP contract', () => {
 
     const read = await app.inject({ method: 'GET', url: `/api/v1/quizzes/${quiz.id}`, headers });
     expect(read.statusCode).toBe(200);
-    quizClientResponseSchema.parse(read.json());
+    expect(quizClientResponseSchema.parse(read.json()).quiz.lessonId).toBe(lesson.id);
     expect(read.body).not.toContain('correctChoiceId');
     expect(read.body).not.toContain('explanation');
 
@@ -183,10 +193,91 @@ describe('quiz-taking HTTP contract', () => {
     const progressDashboard = progressDashboardResponseSchema.parse(dashboard.json());
     expect(progressDashboard.totals.courses).toBe(1);
     expect(progressDashboard.courseProgress).toEqual([
-      expect.objectContaining({ completedLessons: 1, courseId: course.id, totalLessons: 1 }),
+      expect.objectContaining({
+        completedLessons: 1,
+        completedModules: 1,
+        courseId: course.id,
+        modules: [
+          expect.objectContaining({
+            completedLessons: 1,
+            moduleId: courseModule.id,
+            percentComplete: 100,
+            totalLessons: 1,
+          }),
+        ],
+        totalLessons: 1,
+        totalModules: 1,
+      }),
+    ]);
+    expect(progressDashboard.adaptiveHistory).toEqual([
+      expect.objectContaining({
+        courseId: course.id,
+        difficulty: 1,
+        lessonId: lesson.id,
+        maxScore: 3,
+        moduleId: courseModule.id,
+        moduleTitle: 'Foundations',
+        quizId: quiz.id,
+        score: 2,
+        scorePercent: 66.7,
+      }),
     ]);
     expect(progressDashboard.weakTopics).toEqual([
       expect.objectContaining({ topicId: topic.id, topicName: 'Variables' }),
     ]);
+
+    const retake = await app.inject({
+      method: 'POST',
+      url: `/api/v1/lessons/${lesson.id}/quizzes/generate`,
+      headers,
+      payload: {
+        difficulty: 1,
+        retake: { previousQuizId: quiz.id, style: 'reframed_questions' },
+      },
+    });
+    expect(retake.statusCode).toBe(202);
+    expect(queue.jobs).toEqual([
+      {
+        data: { jobId: retake.json<{ job: { id: string } }>().job.id },
+        name: 'quiz.generate',
+      },
+    ]);
+    expect(
+      (
+        await db.aIGenerationJob.findUniqueOrThrow({
+          where: { id: retake.json<{ job: { id: string } }>().job.id },
+        })
+      ).inputJson,
+    ).toEqual({
+      difficulty: 2,
+      retake: { previousQuizId: quiz.id, style: 'reframed_questions' },
+    });
+
+    const difficultQuiz = await db.quiz.create({
+      data: { difficulty: 3, lessonId: lesson.id, title: 'Advanced checkpoint' },
+    });
+    await db.quizAttempt.create({
+      data: {
+        learnerId: user.id,
+        maxScore: 5,
+        quizId: difficultQuiz.id,
+        score: 0,
+        submittedAt: new Date(Date.now() + 1_000),
+      },
+    });
+    const easierQuiz = await app.inject({
+      method: 'POST',
+      url: `/api/v1/lessons/${lesson.id}/quizzes/generate`,
+      headers,
+      payload: { difficulty: 4 },
+    });
+    expect(easierQuiz.statusCode).toBe(202);
+    expect(
+      (
+        await db.aIGenerationJob.findUniqueOrThrow({
+          where: { id: easierQuiz.json<{ job: { id: string } }>().job.id },
+        })
+      ).inputJson,
+    ).toEqual({ difficulty: 2 });
   });
 });
