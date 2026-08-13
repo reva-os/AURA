@@ -13,6 +13,14 @@ test('learner can sign in and open the seeded course', async ({ page }) => {
     page.getByRole('heading', { name: 'Python for practical automation' }),
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Python building blocks' })).toBeVisible();
+  await page.getByRole('link', { name: 'Explore careers' }).click();
+  await expect(page).toHaveURL(/\/careers$/);
+  await expect(
+    page.getByRole('heading', { name: /Where Python for practical automation can lead/i }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Software engineering' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'India', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'International', exact: true })).toBeVisible();
 });
 
 test('admin can inspect redacted AI operations', async ({ page }) => {

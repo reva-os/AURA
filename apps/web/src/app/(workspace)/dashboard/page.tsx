@@ -18,6 +18,7 @@ export default function DashboardPage() {
     queryKey: ['progress'],
     queryFn: () => request<Progress>('/progress/dashboard'),
   });
+  const visibleCourses = courses.data?.courses.filter((course) => course.status !== 'FAILED') ?? [];
   const firstName = user?.name.split(' ')[0] ?? 'Learner';
   return (
     <PageFrame
@@ -91,9 +92,9 @@ export default function DashboardPage() {
           <p className="mt-5 text-[var(--muted)]" role="status">
             Loading your courses…
           </p>
-        ) : courses.data?.courses.length ? (
+        ) : visibleCourses.length ? (
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
-            {courses.data.courses.map((course) => (
+            {visibleCourses.map((course) => (
               <Link
                 href={`/courses/${course.id}`}
                 key={course.id}

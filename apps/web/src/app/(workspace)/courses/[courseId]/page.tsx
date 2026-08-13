@@ -6,7 +6,14 @@ import {
   generationStatusResponseSchema,
 } from '@aura/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookOpen, Clock3, LoaderCircle, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  BriefcaseBusiness,
+  Clock3,
+  LoaderCircle,
+  RefreshCw,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
@@ -93,9 +100,18 @@ export default function CourseDetailPage() {
       title={data.title}
       description={data.description}
       action={
-        <span className="rounded-full bg-[var(--cloud)] px-3 py-1 text-xs font-semibold text-[var(--teal)]">
-          {data.level}
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/courses/${courseId}/careers`}
+            className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--indigo)] px-3.5 text-sm font-bold text-white"
+          >
+            <BriefcaseBusiness size={16} aria-hidden="true" />
+            Explore careers
+          </Link>
+          <span className="rounded-full bg-[var(--cloud)] px-3 py-1 text-xs font-semibold text-[var(--teal)]">
+            {data.level}
+          </span>
+        </div>
       }
     >
       {!data.activeVersion ? (

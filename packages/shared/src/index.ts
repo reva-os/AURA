@@ -7,6 +7,7 @@ export * from './schemas/lesson.js';
 export * from './schemas/quiz.js';
 export * from './schemas/tutor.js';
 export * from './schemas/progress.js';
+export * from './schemas/career.js';
 export * from './schemas/admin.js';
 export * from './domain/adaptive.js';
 export * from './domain/quiz-scoring.js';

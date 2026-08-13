@@ -26,6 +26,7 @@ import type { TutorAIConfig } from './modules/tutor/tutor.routes.js';
 import { registerProgressRoutes } from './modules/progress/progress.routes.js';
 import { registerAdminRoutes } from './modules/admin/admin.routes.js';
 import { registerJobRoutes } from './modules/jobs/job.routes.js';
+import { registerCareerRoutes } from './modules/careers/career.routes.js';
 import type { UsageLimits } from './common/usage-limits.js';
 
 export type CreateAppOptions = Pick<FastifyServerOptions, 'logger'> & {
@@ -147,6 +148,10 @@ export function createApp(options: CreateAppOptions = {}) {
     void app.register(registerProgressRoutes, {
       database: options.database,
       prefix: '/api/v1/progress',
+    });
+    void app.register(registerCareerRoutes, {
+      database: options.database,
+      prefix: '/api/v1/courses',
     });
     void app.register(registerAdminRoutes, {
       database: options.database,
